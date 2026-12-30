@@ -60,19 +60,33 @@
                 <input id="adm-email" type="email" required placeholder="অ্যাডমিন জিমেইল" class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white text-sm focus:outline-none focus:border-amber-400">
                 <input id="adm-pass" type="password" required placeholder="পাসওয়ার্ড" class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white text-sm focus:outline-none focus:border-amber-400">
                 <div id="login-err" class="hidden text-xs font-bold text-rose-400 text-center"></div>
-                <button type="submit" class="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm shadow cursor-pointer">🔓 কন্ট্রোলার খুলুন</button>
+                <button id="login-submit-btn" type="submit" class="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm shadow cursor-pointer active:scale-[0.99] transition">🔓 কন্ট্রোলার খুলুন</button>
             </form>
         </section>
 
         <!-- Dashboard Screen -->
         <section id="dashboard-screen" class="hidden space-y-4">
+            <!-- All Allow Mode Card -->
+            <div id="all-allow-card" class="bg-slate-900 border-2 border-emerald-700/70 rounded-2xl p-4 flex items-center justify-between gap-3 transition">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <span id="all-allow-pill" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300">অফ (ম্যানুয়াল অ্যাপ্রুভাল)</span>
+                    </div>
+                    <div class="font-bold text-white text-sm mt-1">⚡ অল অ্যালাও (All Allow)</div>
+                    <p id="all-allow-desc" class="text-[11px] text-slate-400 mt-0.5">চালু থাকলে শিক্ষকরা অটোমেটিক ঢুকতে পারবেন; বন্ধ থাকলে অনুমোদন ও অ্যালার্ট আসবে।</p>
+                </div>
+                <button type="button" id="all-allow-btn" onclick="toggleAllAllow()" class="shrink-0 px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-extrabold cursor-pointer active:scale-95 transition">
+                    চালু করুন
+                </button>
+            </div>
+
             <!-- Notification & Sound Bar -->
             <div class="bg-slate-900 border border-slate-700 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div class="flex items-center gap-2">
                     <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
                     <span class="font-bold text-emerald-300">লাইভ রিকোয়েস্ট মনিটর চালু</span>
                 </div>
-                <button type="button" onclick="enableNotificationsAndSound()" id="notif-btn" class="px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-white font-bold cursor-pointer">
+                <button type="button" onclick="enableNotificationsAndSound()" id="notif-btn" class="px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-white font-bold cursor-pointer active:scale-95 transition">
                     🔔 সাউন্ড ও নোটিফিকেশন চালু করুন
                 </button>
             </div>
@@ -118,22 +132,42 @@
         const auth = firebase.auth();
         const db = firebase.firestore();
 
+        const PORTAL_DOC_REF = db.collection('portal').doc('kadamtali_v1');
+        const REQ_COL_REF = PORTAL_DOC_REF.collection('login_requests');
+
         let unsubReq = null;
+        let unsubGate = null;
         let knownIds = new Set();
+        let autoApprovedIds = new Set();
         let resolvedCounter = 0;
         let soundEnabled = true;
+        let allAllowEnabled = false;
+        let _audioCtx = null;
 
         function showToast(msg, isErr = false) {
             const t = document.getElementById('toast');
             t.textContent = msg;
             t.className = `fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-2xl z-50 ${isErr ? 'bg-rose-700' : 'bg-emerald-700'}`;
-            setTimeout(() => t.classList.add('hidden'), 2800);
+            clearTimeout(showToast._timer);
+            showToast._timer = setTimeout(() => t.classList.add('hidden'), 2400);
+        }
+
+        function getAudioCtx() {
+            if (!_audioCtx) {
+                const Ctx = window.AudioContext || window.webkitAudioContext;
+                if (Ctx) _audioCtx = new Ctx();
+            }
+            if (_audioCtx && _audioCtx.state === 'suspended') {
+                _audioCtx.resume().catch(() => {});
+            }
+            return _audioCtx;
         }
 
         function playAlertBeep() {
             if (!soundEnabled) return;
             try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const ctx = getAudioCtx();
+                if (!ctx) return;
                 const osc = ctx.createOscillator();
                 const gain = ctx.createGain();
                 osc.type = 'sine';
@@ -179,26 +213,83 @@
             }
         }
 
+        function renderAllAllowUI() {
+            const card = document.getElementById('all-allow-card');
+            const pill = document.getElementById('all-allow-pill');
+            const desc = document.getElementById('all-allow-desc');
+            const btn = document.getElementById('all-allow-btn');
+            if (!card || !pill || !desc || !btn) return;
+
+            if (allAllowEnabled) {
+                card.className = 'bg-emerald-950/70 border-2 border-emerald-400 rounded-2xl p-4 flex items-center justify-between gap-3 transition';
+                pill.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-400 text-emerald-950';
+                pill.textContent = 'চালু (অটো-অ্যাপ্রুভ)';
+                desc.textContent = 'অল অ্যালাও চালু আছে: শিক্ষকরা অটোমেটিক ঢুকতে পারবেন, কোনো নোটিফিকেশন আসবে না।';
+                btn.className = 'shrink-0 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer active:scale-95 transition';
+                btn.textContent = 'অফ করুন';
+            } else {
+                card.className = 'bg-slate-900 border-2 border-emerald-700/70 rounded-2xl p-4 flex items-center justify-between gap-3 transition';
+                pill.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300';
+                pill.textContent = 'অফ (ম্যানুয়াল অ্যাপ্রুভাল)';
+                desc.textContent = 'অল অ্যালাও বন্ধ আছে: লগইন চেষ্টায় অ্যালার্ট ও রিকোয়েস্ট কার্ড আসবে; আপনি অ্যাপ্রুভ করলে ঢুকতে পারবেন।';
+                btn.className = 'shrink-0 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-extrabold cursor-pointer active:scale-95 transition';
+                btn.textContent = 'চালু করুন';
+            }
+        }
+
+        function toggleAllAllow() {
+            const nextState = !allAllowEnabled;
+            allAllowEnabled = nextState;
+            renderAllAllowUI();
+            showToast(nextState ? '⚡ অল অ্যালাও চালু হয়েছে!' : '🔒 অল অ্যালাও বন্ধ হয়েছে (ম্যানুয়াল অ্যাপ্রুভাল চালু)');
+
+            PORTAL_DOC_REF.set({
+                allAllowLogin: nextState,
+                allAllowUpdatedAt: new Date().toISOString()
+            }, { merge: true }).catch(err => {
+                console.warn('All Allow save error:', err);
+                showToast('ক্লাউডে সেভ করা যায়নি: Rules চেক করুন', true);
+            });
+        }
+
+        function startGateListener() {
+            if (unsubGate) unsubGate();
+            unsubGate = PORTAL_DOC_REF.onSnapshot(snap => {
+                if (!snap.exists) return;
+                const data = snap.data() || {};
+                if (typeof data.allAllowLogin === 'boolean') {
+                    allAllowEnabled = data.allAllowLogin;
+                    renderAllAllowUI();
+                }
+            }, err => console.warn('Gate listener error:', err));
+        }
+
         auth.onAuthStateChanged(user => {
             const loginSec = document.getElementById('login-screen');
             const dashSec = document.getElementById('dashboard-screen');
             const logoutBtn = document.getElementById('logout-btn');
             const badge = document.getElementById('conn-badge');
+            const submitBtn = document.getElementById('login-submit-btn');
 
             if (user) {
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '🔓 কন্ট্রোলার খুলুন'; }
                 loginSec.classList.add('hidden');
                 dashSec.classList.remove('hidden');
                 logoutBtn.classList.remove('hidden');
                 badge.textContent = '🟢 লাইভ';
                 badge.className = 'px-2.5 py-1 rounded-full bg-emerald-500/25 text-emerald-200 text-[10px] font-bold';
+                renderAllAllowUI();
+                startGateListener();
                 startListening();
             } else {
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '🔓 কন্ট্রোলার খুলুন'; }
                 loginSec.classList.remove('hidden');
                 dashSec.classList.add('hidden');
                 logoutBtn.classList.add('hidden');
                 badge.textContent = 'লগইন প্রয়োজন';
                 badge.className = 'px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 text-[10px] font-bold';
                 if (unsubReq) { unsubReq(); unsubReq = null; }
+                if (unsubGate) { unsubGate(); unsubGate = null; }
             }
         });
 
@@ -207,10 +298,14 @@
             const email = document.getElementById('adm-email').value.trim();
             const pass = document.getElementById('adm-pass').value.trim();
             const err = document.getElementById('login-err');
+            const submitBtn = document.getElementById('login-submit-btn');
             err.classList.add('hidden');
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '⚡ প্রবেশ করছে...'; }
+            getAudioCtx();
             auth.signInWithEmailAndPassword(email, pass)
                 .then(() => showToast('অ্যাডমিন কন্ট্রোলার লগইন সফল!'))
                 .catch(ex => {
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '🔓 কন্ট্রোলার খুলুন'; }
                     err.textContent = 'লগইন ব্যর্থ: ' + (ex.message || 'তথ্য যাচাই করুন');
                     err.classList.remove('hidden');
                 });
@@ -222,12 +317,26 @@
 
         function startListening() {
             if (unsubReq) unsubReq();
-            const colRef = db.collection('portal').doc('kadamtali_v1').collection('login_requests');
-            unsubReq = colRef.onSnapshot(snap => {
+            unsubReq = REQ_COL_REF.onSnapshot(snap => {
                 const pending = [];
                 snap.forEach(doc => {
                     const data = doc.data() || {};
                     if (data.status === 'pending') {
+                        if (allAllowEnabled) {
+                            if (!autoApprovedIds.has(doc.id)) {
+                                autoApprovedIds.add(doc.id);
+                                doc.ref.update({
+                                    status: 'approved',
+                                    autoApproved: true,
+                                    respondedAt: new Date().toISOString()
+                                }).then(() => {
+                                    resolvedCounter++;
+                                    const resEl = document.getElementById('resolved-count');
+                                    if (resEl) resEl.textContent = resolvedCounter;
+                                }).catch(() => {});
+                            }
+                            return;
+                        }
                         pending.push(Object.assign({ docId: doc.id }, data));
                         if (!knownIds.has(doc.id)) {
                             knownIds.add(doc.id);
@@ -244,16 +353,21 @@
         }
 
         function respondRequest(docId, decision) {
-            const ref = db.collection('portal').doc('kadamtali_v1').collection('login_requests').doc(docId);
-            ref.update({
+            const cardEl = document.getElementById('req-card-' + docId);
+            if (cardEl) cardEl.style.opacity = '0.45';
+            resolvedCounter++;
+            document.getElementById('resolved-count').textContent = resolvedCounter;
+
+            REQ_COL_REF.doc(docId).update({
                 status: decision,
                 respondedAt: new Date().toISOString()
             }).then(() => {
-                resolvedCounter++;
-                document.getElementById('resolved-count').textContent = resolvedCounter;
                 if (decision === 'approved') showToast('✅ লগইন অনুমোদন দেওয়া হয়েছে!');
                 else showToast('❌ লগইন অনুরোধ বাতিল করা হয়েছে!', true);
             }).catch(err => {
+                resolvedCounter = Math.max(0, resolvedCounter - 1);
+                document.getElementById('resolved-count').textContent = resolvedCounter;
+                if (cardEl) cardEl.style.opacity = '1';
                 showToast('ব্যর্থ হয়েছে: ' + (err.message || ''), true);
             });
         }
@@ -264,15 +378,15 @@
             if (!list.length) {
                 el.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-1.5">
                     <div class="text-2xl">✨</div>
-                    <div class="text-sm font-bold text-slate-300">কোনো অপেক্ষমাণ লগইন অনুরোধ নেই</div>
-                    <p class="text-xs text-slate-500">কেউ মূল পোর্টালে লগইন করলে সাথে সাথে এখানে চলে আসবে।</p>
+                    <div class="text-sm font-bold text-slate-300">${allAllowEnabled ? 'অল অ্যালাও চালু আছে (অটো-অ্যাপ্রুভ সক্রিয়)' : 'কোনো অপেক্ষমাণ লগইন অনুরোধ নেই'}</div>
+                    <p class="text-xs text-slate-500">${allAllowEnabled ? 'শিক্ষকরা অনুমোদন ছাড়াই সরাসরি লগইন করতে পারছেন।' : 'কেউ মূল পোর্টালে লগইন করলে সাথে সাথে এখানে চলে আসবে।'}</p>
                 </div>`;
                 return;
             }
             el.innerHTML = list.map(r => {
                 const timeStr = r.requestedAt ? new Date(r.requestedAt).toLocaleTimeString('bn-BD') : '';
                 return `
-                    <div class="req-card-new bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 space-y-3">
+                    <div id="req-card-${r.docId}" class="req-card-new bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 space-y-3 transition">
                         <div class="flex items-start justify-between gap-2">
                             <div class="min-w-0">
                                 <div class="text-[11px] font-bold text-amber-400">🔐 নতুন লগইন চেষ্টা • ${timeStr}</div>
@@ -281,10 +395,10 @@
                             </div>
                         </div>
                         <div class="grid grid-cols-2 gap-2.5">
-                            <button type="button" onclick="respondRequest('${r.docId}', 'rejected')" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer">
+                            <button type="button" onclick="respondRequest('${r.docId}', 'rejected')" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer active:scale-95 transition">
                                 ❌ বাতিল করুন
                             </button>
-                            <button type="button" onclick="respondRequest('${r.docId}', 'approved')" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer">
+                            <button type="button" onclick="respondRequest('${r.docId}', 'approved')" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer active:scale-95 transition">
                                 ✅ অনুমোদন দিন
                             </button>
                         </div>
