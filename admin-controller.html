@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#064e3b">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>কদমতলী অ্যাডমিন কন্ট্রোলার</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <style>
+        body {
+            font-family: 'Noto Sans Bengali', sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.5); }
+            50% { box-shadow: 0 0 0 10px rgba(251, 191, 36, 0); }
+        }
+        .req-card-new { animation: pulseGlow 2s infinite; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-emerald-950 border-b border-emerald-800/80 px-4 py-3.5 sticky top-0 z-30 shadow-lg">
+        <div class="max-w-lg mx-auto flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-xl bg-amber-400 text-emerald-950 font-extrabold flex items-center justify-center text-sm shadow">কউবি</div>
+                <div>
+                    <h1 class="text-base font-bold leading-tight text-white">অ্যাডমিন কন্ট্রোলার</h1>
+                    <p class="text-[11px] text-emerald-300">লাইভ লগইন অনুমোদন অ্যাপ</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="conn-badge" class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 text-[10px] font-bold">সংযুক্ত হচ্ছে...</span>
+                <button id="logout-btn" onclick="adminLogout()" class="hidden px-2.5 py-1 rounded-lg bg-rose-600/80 hover:bg-rose-600 text-white text-[11px] font-bold cursor-pointer">লগআউট</button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-lg w-full mx-auto px-4 py-5 flex-1 space-y-4">
+
+        <!-- Login Screen -->
+        <section id="login-screen" class="bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-xl space-y-4 mt-4">
+            <div class="text-center space-y-1">
+                <div class="text-4xl mb-2">🛡️</div>
+                <h2 class="text-lg font-bold text-white">সুপার অ্যাডমিন লগইন</h2>
+                <p class="text-xs text-slate-400">আপনার Firebase অ্যাডমিন জিমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।</p>
+            </div>
+            <form onsubmit="adminLogin(event)" class="space-y-3">
+                <input id="adm-email" type="email" required placeholder="অ্যাডমিন জিমেইল" class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white text-sm focus:outline-none focus:border-amber-400">
+                <input id="adm-pass" type="password" required placeholder="পাসওয়ার্ড" class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white text-sm focus:outline-none focus:border-amber-400">
+                <div id="login-err" class="hidden text-xs font-bold text-rose-400 text-center"></div>
+                <button type="submit" class="w-full py-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-sm shadow cursor-pointer">🔓 কন্ট্রোলার খুলুন</button>
+            </form>
+        </section>
+
+        <!-- Dashboard Screen -->
+        <section id="dashboard-screen" class="hidden space-y-4">
+            <!-- Notification & Sound Bar -->
+            <div class="bg-slate-900 border border-slate-700 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span class="font-bold text-emerald-300">লাইভ রিকোয়েস্ট মনিটর চালু</span>
+                </div>
+                <button type="button" onclick="enableNotificationsAndSound()" id="notif-btn" class="px-3 py-1.5 rounded-lg bg-emerald-800 hover:bg-emerald-700 text-white font-bold cursor-pointer">
+                    🔔 সাউন্ড ও নোটিফিকেশন চালু করুন
+                </button>
+            </div>
+
+            <!-- Stats -->
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-slate-900 border border-slate-700 rounded-2xl p-3.5 text-center">
+                    <div class="text-xs text-slate-400">অপেক্ষমাণ অনুরোধ</div>
+                    <div id="pending-count" class="text-2xl font-extrabold text-amber-400 mt-0.5">0</div>
+                </div>
+                <div class="bg-slate-900 border border-slate-700 rounded-2xl p-3.5 text-center">
+                    <div class="text-xs text-slate-400">অনুমোদিত / বাতিল</div>
+                    <div id="resolved-count" class="text-2xl font-extrabold text-emerald-400 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <!-- Requests List -->
+            <div class="space-y-3">
+                <h3 class="text-sm font-bold text-slate-200 flex items-center justify-between">
+                    <span>📩 লগইন অনুমোদন অনুরোধসমূহ</span>
+                    <span class="text-[11px] text-slate-400">স্বয়ংক্রিয়ভাবে আপডেট হয়</span>
+                </h3>
+                <div id="requests-list" class="space-y-3"></div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Toast -->
+    <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-xl bg-emerald-800 text-white text-xs font-bold shadow-2xl z-50"></div>
+
+    <script>
+        const DEFAULT_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyCQnDN55tJs9KetIvzzaMRbAZNPEsP3BrI",
+            authDomain: "kadamtaliportal.firebaseapp.com",
+            projectId: "kadamtaliportal",
+            storageBucket: "kadamtaliportal.firebasestorage.app",
+            messagingSenderId: "137526545585",
+            appId: "1:137526545585:web:4eda6da6e532fdfffda690"
+        };
+
+        firebase.initializeApp(DEFAULT_FIREBASE_CONFIG);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+
+        let unsubReq = null;
+        let knownIds = new Set();
+        let resolvedCounter = 0;
+        let soundEnabled = true;
+
+        function showToast(msg, isErr = false) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.className = `fixed bottom-5 left-1/2 -translate-x-1/2 px-4 py-2.5 rounded-xl text-white text-xs font-bold shadow-2xl z-50 ${isErr ? 'bg-rose-700' : 'bg-emerald-700'}`;
+            setTimeout(() => t.classList.add('hidden'), 2800);
+        }
+
+        function playAlertBeep() {
+            if (!soundEnabled) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                osc.frequency.setValueAtTime(1174, ctx.currentTime + 0.12);
+                gain.gain.setValueAtTime(0.25, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.38);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.4);
+            } catch (e) {}
+        }
+
+        function triggerBrowserNotification(email, deviceLabel) {
+            playAlertBeep();
+            if ('Notification' in window && Notification.permission === 'granted') {
+                try {
+                    new Notification('🔐 নতুন লগইন অনুমোদনের অনুরোধ!', {
+                        body: `${email} (${deviceLabel || 'ডিভাইস'}) লগইন করতে চাচ্ছেন।`,
+                        tag: 'kadamtali-login-req'
+                    });
+                } catch (e) {}
+            }
+        }
+
+        function enableNotificationsAndSound() {
+            soundEnabled = true;
+            playAlertBeep();
+            if ('Notification' in window) {
+                Notification.requestPermission().then(perm => {
+                    const btn = document.getElementById('notif-btn');
+                    if (perm === 'granted') {
+                        btn.textContent = '✅ নোটিফিকেশন ও সাউন্ড চালু';
+                        btn.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer';
+                        showToast('নোটিফিকেশন ও সাউন্ড চালু হয়েছে!');
+                    } else {
+                        showToast('সাউন্ড চালু হয়েছে (ব্রাউজার নোটিফিকেশন ব্লকড)।');
+                    }
+                });
+            } else {
+                showToast('সাউন্ড অ্যালার্ট চালু হয়েছে!');
+            }
+        }
+
+        auth.onAuthStateChanged(user => {
+            const loginSec = document.getElementById('login-screen');
+            const dashSec = document.getElementById('dashboard-screen');
+            const logoutBtn = document.getElementById('logout-btn');
+            const badge = document.getElementById('conn-badge');
+
+            if (user) {
+                loginSec.classList.add('hidden');
+                dashSec.classList.remove('hidden');
+                logoutBtn.classList.remove('hidden');
+                badge.textContent = '🟢 লাইভ';
+                badge.className = 'px-2.5 py-1 rounded-full bg-emerald-500/25 text-emerald-200 text-[10px] font-bold';
+                startListening();
+            } else {
+                loginSec.classList.remove('hidden');
+                dashSec.classList.add('hidden');
+                logoutBtn.classList.add('hidden');
+                badge.textContent = 'লগইন প্রয়োজন';
+                badge.className = 'px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-200 text-[10px] font-bold';
+                if (unsubReq) { unsubReq(); unsubReq = null; }
+            }
+        });
+
+        function adminLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('adm-email').value.trim();
+            const pass = document.getElementById('adm-pass').value.trim();
+            const err = document.getElementById('login-err');
+            err.classList.add('hidden');
+            auth.signInWithEmailAndPassword(email, pass)
+                .then(() => showToast('অ্যাডমিন কন্ট্রোলার লগইন সফল!'))
+                .catch(ex => {
+                    err.textContent = 'লগইন ব্যর্থ: ' + (ex.message || 'তথ্য যাচাই করুন');
+                    err.classList.remove('hidden');
+                });
+        }
+
+        function adminLogout() {
+            auth.signOut().then(() => showToast('লগআউট হয়েছে।'));
+        }
+
+        function startListening() {
+            if (unsubReq) unsubReq();
+            const colRef = db.collection('portal').doc('kadamtali_v1').collection('login_requests');
+            unsubReq = colRef.onSnapshot(snap => {
+                const pending = [];
+                snap.forEach(doc => {
+                    const data = doc.data() || {};
+                    if (data.status === 'pending') {
+                        pending.push(Object.assign({ docId: doc.id }, data));
+                        if (!knownIds.has(doc.id)) {
+                            knownIds.add(doc.id);
+                            triggerBrowserNotification(data.email || 'শিক্ষক', data.deviceLabel || '');
+                        }
+                    }
+                });
+                pending.sort((a, b) => String(b.requestedAt || '').localeCompare(String(a.requestedAt || '')));
+                renderRequests(pending);
+            }, err => {
+                console.warn('Listener error:', err);
+                showToast('Firestore Rules চেক করুন!', true);
+            });
+        }
+
+        function respondRequest(docId, decision) {
+            const ref = db.collection('portal').doc('kadamtali_v1').collection('login_requests').doc(docId);
+            ref.update({
+                status: decision,
+                respondedAt: new Date().toISOString()
+            }).then(() => {
+                resolvedCounter++;
+                document.getElementById('resolved-count').textContent = resolvedCounter;
+                if (decision === 'approved') showToast('✅ লগইন অনুমোদন দেওয়া হয়েছে!');
+                else showToast('❌ লগইন অনুরোধ বাতিল করা হয়েছে!', true);
+            }).catch(err => {
+                showToast('ব্যর্থ হয়েছে: ' + (err.message || ''), true);
+            });
+        }
+
+        function renderRequests(list) {
+            const el = document.getElementById('requests-list');
+            document.getElementById('pending-count').textContent = list.length;
+            if (!list.length) {
+                el.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-1.5">
+                    <div class="text-2xl">✨</div>
+                    <div class="text-sm font-bold text-slate-300">কোনো অপেক্ষমাণ লগইন অনুরোধ নেই</div>
+                    <p class="text-xs text-slate-500">কেউ মূল পোর্টালে লগইন করলে সাথে সাথে এখানে চলে আসবে।</p>
+                </div>`;
+                return;
+            }
+            el.innerHTML = list.map(r => {
+                const timeStr = r.requestedAt ? new Date(r.requestedAt).toLocaleTimeString('bn-BD') : '';
+                return `
+                    <div class="req-card-new bg-slate-900 border-2 border-amber-400/70 rounded-2xl p-4 space-y-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="text-[11px] font-bold text-amber-400">🔐 নতুন লগইন চেষ্টা • ${timeStr}</div>
+                                <div class="font-bold text-white text-sm truncate mt-0.5">${r.email || 'অজানা ইমেইল'}</div>
+                                <div class="text-xs text-slate-400 mt-0.5">📱 ${r.deviceLabel || 'অজানা ডিভাইস'} • <span class="font-mono text-[10px]">${r.deviceId || ''}</span></div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button type="button" onclick="respondRequest('${r.docId}', 'rejected')" class="py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs cursor-pointer">
+                                ❌ বাতিল করুন
+                            </button>
+                            <button type="button" onclick="respondRequest('${r.docId}', 'approved')" class="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer">
+                                ✅ অনুমোদন দিন
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+    </script>
+</body>
+</html>
