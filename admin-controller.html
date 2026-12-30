@@ -21,6 +21,17 @@
             color: #f8fafc;
             -webkit-tap-highlight-color: transparent;
         }
+        button, a, input, select, [onclick] {
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        button:active {
+            transform: scale(0.97);
+        }
+        header, button {
+            user-select: none;
+            -webkit-user-select: none;
+        }
         @keyframes pulseGlow {
             0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.5); }
             50% { box-shadow: 0 0 0 10px rgba(251, 191, 36, 0); }
@@ -80,6 +91,20 @@
                 </button>
             </div>
 
+            <!-- Special Settings Access Control Card -->
+            <div id="settings-access-card" class="bg-slate-900 border-2 border-sky-700/70 rounded-2xl p-4 flex items-center justify-between gap-3 transition">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <span id="settings-access-pill" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-400 text-emerald-950">চালু (অনুমোদনসহ খোলা)</span>
+                    </div>
+                    <div class="font-bold text-white text-sm mt-1">⚙️ সেটিংস অ্যাক্সেস কন্ট্রোল</div>
+                    <p id="settings-access-desc" class="text-[11px] text-slate-400 mt-0.5">চালু থাকলে মূল পোর্টালে পিন দিয়ে সেটিংস অ্যাক্সেসের অনুরোধ আসবে; বন্ধ থাকলে পিন দিলেও কেউ সেটিংসে ঢুকতে পারবে না।</p>
+                </div>
+                <button type="button" id="settings-access-btn" onclick="toggleSettingsAccess()" class="shrink-0 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer active:scale-95 transition">
+                    অফ করুন
+                </button>
+            </div>
+
             <!-- Notification & Sound Bar -->
             <div class="bg-slate-900 border border-slate-700 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div class="flex items-center gap-2">
@@ -110,6 +135,21 @@
                     <span class="text-[11px] text-slate-400">স্বয়ংক্রিয়ভাবে আপডেট হয়</span>
                 </h3>
                 <div id="requests-list" class="space-y-3"></div>
+            </div>
+
+            <!-- Device Monitor (Active Users + Block / Unblock) -->
+            <div class="space-y-3 pt-2 border-t border-slate-800">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-200 flex items-center gap-2">
+                            <span>📡 ডিভাইস মনিটর</span>
+                            <span id="active-devices-badge" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">০ জন অ্যাক্টিভ</span>
+                        </h3>
+                        <p class="text-[11px] text-slate-400">মূল পোর্টালে কতজন অ্যাক্টিভ আছে দেখুন এবং যেকোনো ডিভাইস ব্লক বা আনব্লক করুন।</p>
+                    </div>
+                    <span id="blocked-devices-badge" class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 text-[10px] font-bold">ব্লকড: ০</span>
+                </div>
+                <div id="devices-list" class="space-y-2.5"></div>
             </div>
         </section>
 
@@ -142,7 +182,11 @@
         let resolvedCounter = 0;
         let soundEnabled = true;
         let allAllowEnabled = false;
+        let settingsAccessAllowed = true;
         let _audioCtx = null;
+        let deviceSessions = [];
+        let blockedDevices = [];
+
 
         function showToast(msg, isErr = false) {
             const t = document.getElementById('toast');
@@ -252,6 +296,45 @@
             });
         }
 
+        function renderSettingsAccessUI() {
+            const card = document.getElementById('settings-access-card');
+            const pill = document.getElementById('settings-access-pill');
+            const desc = document.getElementById('settings-access-desc');
+            const btn = document.getElementById('settings-access-btn');
+            if (!card || !pill || !desc || !btn) return;
+
+            if (settingsAccessAllowed) {
+                card.className = 'bg-slate-900 border-2 border-sky-500/80 rounded-2xl p-4 flex items-center justify-between gap-3 transition';
+                pill.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-400 text-emerald-950';
+                pill.textContent = 'চালু (অনুমোদনসহ খোলা)';
+                desc.textContent = 'চালু আছে: মূল পোর্টালে পিন দিলে এখানে অনুমোদনের অনুরোধ আসবে; আপনি Allow দিলে সেটিংস খুলবে।';
+                btn.className = 'shrink-0 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer active:scale-95 transition';
+                btn.textContent = 'বন্ধ করুন';
+            } else {
+                card.className = 'bg-rose-950/60 border-2 border-rose-500 rounded-2xl p-4 flex items-center justify-between gap-3 transition';
+                pill.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500 text-white';
+                pill.textContent = 'বন্ধ (ব্লকড)';
+                desc.textContent = 'বন্ধ আছে: মূল পোর্টালে লগইন করলেও পিন দিয়ে কেউ সেটিংস অপশনে ঢুকতে পারবে না।';
+                btn.className = 'shrink-0 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-extrabold cursor-pointer active:scale-95 transition';
+                btn.textContent = 'চালু করুন';
+            }
+        }
+
+        function toggleSettingsAccess() {
+            const nextState = !settingsAccessAllowed;
+            settingsAccessAllowed = nextState;
+            renderSettingsAccessUI();
+            showToast(nextState ? '⚙️ সেটিংস অ্যাক্সেস চালু হয়েছে!' : '🔒 সেটিংস অ্যাক্সেস বন্ধ করা হয়েছে (পিন লকড)');
+
+            PORTAL_DOC_REF.set({
+                settingsAllowed: nextState,
+                settingsAllowedUpdatedAt: new Date().toISOString()
+            }, { merge: true }).catch(err => {
+                console.warn('Settings access save error:', err);
+                showToast('ক্লাউডে সেভ করা যায়নি: Rules চেক করুন', true);
+            });
+        }
+
         function startGateListener() {
             if (unsubGate) unsubGate();
             unsubGate = PORTAL_DOC_REF.onSnapshot(snap => {
@@ -261,6 +344,13 @@
                     allAllowEnabled = data.allAllowLogin;
                     renderAllAllowUI();
                 }
+                if (typeof data.settingsAllowed === 'boolean') {
+                    settingsAccessAllowed = data.settingsAllowed;
+                    renderSettingsAccessUI();
+                }
+                deviceSessions = Array.isArray(data.deviceSessions) ? data.deviceSessions : [];
+                blockedDevices = Array.isArray(data.blockedDevices) ? data.blockedDevices : [];
+                renderDevicesMonitor();
             }, err => console.warn('Gate listener error:', err));
         }
 
@@ -279,6 +369,7 @@
                 badge.textContent = '🟢 লাইভ';
                 badge.className = 'px-2.5 py-1 rounded-full bg-emerald-500/25 text-emerald-200 text-[10px] font-bold';
                 renderAllAllowUI();
+                renderSettingsAccessUI();
                 startGateListener();
                 startListening();
             } else {
@@ -322,7 +413,7 @@
                 snap.forEach(doc => {
                     const data = doc.data() || {};
                     if (data.status === 'pending') {
-                        if (allAllowEnabled) {
+                        if (allAllowEnabled && data.type !== 'settings_access') {
                             if (!autoApprovedIds.has(doc.id)) {
                                 autoApprovedIds.add(doc.id);
                                 doc.ref.update({
@@ -402,6 +493,75 @@
                                 ✅ অনুমোদন দিন
                             </button>
                         </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function toBanglaDigits(n) {
+            return String(n).replace(/[0-9]/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+        }
+
+        function toggleBlockDevice(deviceId) {
+            if (!deviceId) return;
+            const nextBlocked = new Set(blockedDevices || []);
+            const isCurrentlyBlocked = nextBlocked.has(deviceId);
+            if (isCurrentlyBlocked) {
+                nextBlocked.delete(deviceId);
+            } else {
+                nextBlocked.add(deviceId);
+            }
+            blockedDevices = Array.from(nextBlocked);
+            renderDevicesMonitor();
+            showToast(isCurrentlyBlocked ? `ডিভাইস (${deviceId}) আনব্লক হয়েছে!` : `ডিভাইস (${deviceId}) ব্লক করা হয়েছে!`, !isCurrentlyBlocked);
+
+            PORTAL_DOC_REF.set({
+                blockedDevices: blockedDevices,
+                blockedUpdatedAt: new Date().toISOString()
+            }, { merge: true }).catch(err => {
+                console.warn('Block device save error:', err);
+                showToast('ক্লাউডে সেভ করা যায়নি: Rules চেক করুন', true);
+            });
+        }
+
+        function renderDevicesMonitor() {
+            const listEl = document.getElementById('devices-list');
+            const activeBadge = document.getElementById('active-devices-badge');
+            const blockedBadge = document.getElementById('blocked-devices-badge');
+            if (!listEl) return;
+
+            const blockedSet = new Set(blockedDevices || []);
+            const sorted = (deviceSessions || []).slice().sort((a, b) => String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')));
+            const activeCount = sorted.filter(d => !blockedSet.has(d.deviceId)).length;
+
+            if (activeBadge) activeBadge.textContent = `${toBanglaDigits(activeCount)} জন অ্যাক্টিভ`;
+            if (blockedBadge) blockedBadge.textContent = `ব্লকড: ${toBanglaDigits(blockedSet.size)}`;
+
+            if (!sorted.length) {
+                listEl.innerHTML = `<div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 text-center space-y-1">
+                    <div class="text-xl">📱</div>
+                    <div class="text-xs font-bold text-slate-300">এখনো কোনো ডিভাইস যুক্ত হয়নি</div>
+                    <p class="text-[11px] text-slate-500">মূল পোর্টালে কেউ প্রবেশ করলে এখানে দেখা যাবে।</p>
+                </div>`;
+                return;
+            }
+
+            listEl.innerHTML = sorted.map(d => {
+                const isBlocked = blockedSet.has(d.deviceId);
+                const seenStr = d.lastSeen ? new Date(d.lastSeen).toLocaleString('bn-BD') : '-';
+                return `
+                    <div class="rounded-2xl p-3.5 border flex items-center justify-between gap-3 transition ${isBlocked ? 'bg-rose-950/40 border-rose-500/60' : 'bg-slate-900 border-slate-700'}">
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="font-bold text-xs text-white truncate">${d.label || 'Unknown Device'}</span>
+                                <span class="px-1.5 py-0.5 rounded-full text-[9px] font-bold ${isBlocked ? 'bg-rose-600 text-white' : 'bg-emerald-500/25 text-emerald-300'}">${isBlocked ? '⛔ ব্লকড' : '● অ্যাক্টিভ'}</span>
+                            </div>
+                            <div class="text-[10px] text-slate-400 mt-1 truncate">ID: <span class="font-mono">${d.deviceId}</span> • ${d.role || 'ভিজিটর'}</div>
+                            <div class="text-[10px] text-slate-500">সর্বশেষ: ${seenStr}</div>
+                        </div>
+                        <button type="button" onclick="toggleBlockDevice('${d.deviceId}')" class="shrink-0 px-3 py-2 rounded-xl text-[11px] font-extrabold cursor-pointer active:scale-95 transition ${isBlocked ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-rose-600 hover:bg-rose-500 text-white'}">
+                            ${isBlocked ? 'আনব্লক' : 'ব্লক'}
+                        </button>
                     </div>
                 `;
             }).join('');
